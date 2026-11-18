@@ -260,36 +260,6 @@ pub fn substitute_variables(
         .flatten()
 }
 
-pub enum InlineClipPathReference {
-    Absent,
-    Local(String),
-    Other,
-}
-
-pub fn local_url_fragment(source: &str) -> Option<String> {
-    let url = crate::values::parse_value::<style::values::specified::url::SpecifiedUrl>(source)?;
-    url.original()?
-        .strip_prefix('#')
-        .filter(|fragment| !fragment.is_empty())
-        .map(str::to_owned)
-}
-
-pub fn inline_clip_path_reference(source: &str) -> InlineClipPathReference {
-    let block = crate::declaration_parser::parse_inline_style_block(
-        source,
-        selectors::matching::QuirksMode::NoQuirks,
-    );
-    let Some(value) =
-        crate::declaration_parser::inline_style_get_property_value(&block, "clip-path")
-    else {
-        return InlineClipPathReference::Absent;
-    };
-    local_url_fragment(&value).map_or(
-        InlineClipPathReference::Other,
-        InlineClipPathReference::Local,
-    )
-}
-
 struct DeclarationScanner<'i> {
     declarations: Vec<SourceDeclaration<'i>>,
     at_rules: Vec<String>,
@@ -503,27 +473,5 @@ mod tests {
         assert_eq!(values[0].at_rules, ["page"]);
         assert_eq!(values[1].at_rules, ["page", "top-left"]);
         assert_eq!(values[2].at_rules, ["media"]);
-    }
-
-    #[test]
-    fn inline_clip_path_reference_uses_the_winning_valid_declaration() {
-        assert!(
-            matches!(inline_clip_path_reference("clip-path: url('#local')"), InlineClipPathReference::Local(value) if value == "local")
-        );
-        assert!(
-            matches!(inline_clip_path_reference("clip-path: url(#local) !important; clip-path: none"), InlineClipPathReference::Local(value) if value == "local")
-        );
-        assert!(matches!(
-            inline_clip_path_reference("clip-path: url(#local); clip-path: none"),
-            InlineClipPathReference::Other
-        ));
-        assert!(matches!(
-            inline_clip_path_reference("clip-path: invalid"),
-            InlineClipPathReference::Absent
-        ));
-        assert!(matches!(
-            inline_clip_path_reference("clip-path: url(other.svg#local)"),
-            InlineClipPathReference::Other
-        ));
     }
 }
