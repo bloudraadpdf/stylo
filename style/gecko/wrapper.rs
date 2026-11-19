@@ -1026,6 +1026,7 @@ impl<'le> TElement for GeckoElement<'le> {
     type TraversalChildrenIterator = GeckoChildrenIterator<'le>;
 
     fn implicit_scope_for_sheet_in_shadow_root(
+        &self,
         opaque_host: OpaqueElement,
         sheet_index: usize,
     ) -> Option<ImplicitScopeRoot> {

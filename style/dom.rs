@@ -1014,8 +1014,10 @@ pub trait TElement:
     /// Returns the search direction for relative selector invalidation, if it is on the search path.
     fn relative_selector_search_direction(&self) -> ElementSelectorFlags;
 
-    /// Returns the implicit scope root for given sheet index and host.
+    /// Returns the implicit scope root for given sheet index and host. `self` is the element that the scope
+    /// condition is evaluated for.
     fn implicit_scope_for_sheet_in_shadow_root(
+        &self,
         _opaque_host: OpaqueElement,
         _sheet_index: usize,
     ) -> Option<ImplicitScopeRoot> {

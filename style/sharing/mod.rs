@@ -322,8 +322,9 @@ pub struct StyleSharingCandidate<E: TElement> {
     considered_nontrivial_scoped_style: bool,
 }
 
+/// The element of an embedder has 2 words: its node and a reference to its style context.
 struct FakeCandidate {
-    _element: usize,
+    _element: [usize; 2],
     _validation_data: ValidationData,
     _may_contain_scoped_style: bool,
 }

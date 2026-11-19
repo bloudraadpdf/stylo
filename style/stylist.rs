@@ -3398,7 +3398,7 @@ where
                 let host = context
                     .current_host
                     .expect("Cached implicit scope for light DOM implicit scope");
-                match E::implicit_scope_for_sheet_in_shadow_root(host, index) {
+                match element.implicit_scope_for_sheet_in_shadow_root(host, index) {
                     None => return ScopeRootCandidates::empty(is_trivial),
                     Some(root) => (
                         ScopeTarget::Implicit(root.element(context.current_host.clone())),
