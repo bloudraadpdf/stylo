@@ -4325,6 +4325,7 @@ fn engine_ignores_declaration(compat: CompatMode, name: &str, value: &str) -> bo
                 || name.eq_ignore_ascii_case("font-variant-caps")
                 || name.eq_ignore_ascii_case("inset")
                 || name.eq_ignore_ascii_case("aspect-ratio")
+                || name.eq_ignore_ascii_case("word-break")
                 || ([
                     "display",
                     "text-decoration",
