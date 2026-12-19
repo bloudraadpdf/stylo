@@ -294,6 +294,8 @@ pub enum BdTargetCandidate {
 /// forced breaks and at the first page); `none` retains the margin
 /// in full; `always` truncates in every case, including forced
 /// breaks and the first page (PDFreactor manual, "Between Blocks").
+/// `page-margin` is `auto`, and collapses the margin that stays at the
+/// start of a page with the start margin of the page (Prince).
 #[repr(u8)]
 #[derive(
     Clone,
@@ -316,6 +318,7 @@ pub enum BdTruncateMarginAfterBreak {
     Auto,
     None,
     Always,
+    PageMargin,
 }
 
 /// Specified value of `-bd-replacedelement` (F32.10).
