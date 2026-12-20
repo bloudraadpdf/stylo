@@ -2194,8 +2194,45 @@ fn rewrite_pdfreactor_legacy_attr_types(css: &str, compat: CompatMode) -> Option
     changed.then_some(out)
 }
 
-/// The counter styles a vendor predefines beyond CSS Counter Styles 3: `asterisks` (PDFreactor 12.7.2 marker `* `) in
-/// Prince 16.2 and PDFreactor, `-ro-footnote` in PDFreactor.
+/// The predefined names of CSS Counter Styles 3 that Prince 17 does not know: it counts with `decimal` (probe).
+const UNKNOWN_TO_PRINCE: &[&str] = &[
+    "armenian",
+    "bengali",
+    "cambodian",
+    "cjk-earthly-branch",
+    "cjk-heavenly-stem",
+    "cjk-ideographic",
+    "devanagari",
+    "ethiopic-numeric",
+    "georgian",
+    "gujarati",
+    "gurmukhi",
+    "hebrew",
+    "kannada",
+    "khmer",
+    "lao",
+    "lower-armenian",
+    "malayalam",
+    "mongolian",
+    "myanmar",
+    "oriya",
+    "tamil",
+    "telugu",
+    "thai",
+    "tibetan",
+    "upper-armenian",
+];
+
+/// The symbols that Prince 17 predefines beyond CSS Counter Styles 3 (probe).
+const PRINCE_SYMBOLS: &[(&str, &str)] = &[
+    ("box", r#""\25ab""#),
+    ("check", r#""\2713""#),
+    ("diamond", r#""\2666""#),
+    ("hyphen", r#""\2043""#),
+];
+
+/// The counter styles a vendor predefines beyond CSS Counter Styles 3 or counts otherwise: `asterisks` (PDFreactor
+/// 12.7.2 marker `* `) in Prince 17 and PDFreactor, `-ro-footnote` in PDFreactor.
 pub fn compat_builtin_counter_stylesheet_root(
     compat: CompatMode,
 ) -> Option<stylo_cssom_model::InternalStylesheetRoot> {
@@ -2211,7 +2248,31 @@ pub fn compat_builtin_counter_stylesheet_root(
     };
     let rules = match compat {
         CompatMode::None | CompatMode::Chromium | CompatMode::WeasyPrint => return None,
-        CompatMode::Prince => vec![asterisks()],
+        CompatMode::Prince => {
+            let symbols = PRINCE_SYMBOLS.iter().map(|&(name, symbol)| {
+                stylo_cssom_model::RuleNode::counter_style(
+                    name,
+                    [
+                        stylo_cssom_model::RuleDeclaration::new("system", "cyclic"),
+                        stylo_cssom_model::RuleDeclaration::new("symbols", symbol),
+                        stylo_cssom_model::RuleDeclaration::new("suffix", r#"" ""#),
+                    ],
+                )
+            });
+            let unknown = UNKNOWN_TO_PRINCE.iter().map(|&name| {
+                stylo_cssom_model::RuleNode::counter_style(
+                    name,
+                    [stylo_cssom_model::RuleDeclaration::new(
+                        "system",
+                        "extends decimal",
+                    )],
+                )
+            });
+            std::iter::once(asterisks())
+                .chain(symbols)
+                .chain(unknown)
+                .collect()
+        },
         CompatMode::PdfReactor => vec![
             asterisks(),
             stylo_cssom_model::RuleNode::counter_style(
@@ -2890,8 +2951,7 @@ mod prince_rewrite_tests {
         assert_eq!(translate_compat(css, CompatMode::Prince).rewritten, css);
     }
 
-    /// Prince 16.2 takes `symbols()` with strings separated by commas as a fixed system from 1 and drops a
-    /// declaration with the standard form.
+    /// Prince 17 takes `symbols()` with strings separated by commas as a fixed system from 1.
     #[test]
     fn prince_takes_comma_separated_symbols_as_a_fixed_system() {
         let prince = |css: &str| {
@@ -2907,56 +2967,29 @@ mod prince_rewrite_tests {
             prince("ol { list-style-type: symbols(\"x\", \"y\"); margin: 0 }"),
             "ol { list-style-type: symbols(fixed \"x\" \"y\"); margin: 0 }"
         );
-        for dropped in [
+        for kept in [
             "symbols(symbolic '*' '+')",
             "symbols('*' '+')",
+            "symbols('*')",
             "symbols(fixed '*')",
         ] {
-            assert_eq!(
-                prince(&format!(
-                    "p::before {{ content: counter(c, {dropped}); margin: 0 }}"
-                )),
-                "p::before { margin: 0 }"
-            );
+            let css = format!("p::before {{ content: counter(c, {kept}); margin: 0 }}");
+            assert_eq!(prince(&css), css);
         }
         let css = "p::before { content: counter(c, symbols('*', '+')) }";
         assert_eq!(translate_compat(css, CompatMode::None).rewritten, css);
     }
 
     #[test]
-    fn prince_drops_the_list_style_types_it_does_not_support() {
-        let prince = |css: &str| {
-            translate_compat(css, CompatMode::Prince)
-                .rewritten
-                .into_owned()
-        };
-        for kept in [
-            "ol { list-style-type: lower-roman }",
-            "ul { list-style: square inside }",
-            "ol { list-style-type: japanese-informal }",
-            "ol { list-style-type: asterisks }",
-            "ol { list-style-type: var(--type) }",
-            "ul { list-style: inside url(\"a b.png\") }",
+    fn prince_keeps_list_style_strings_and_counter_styles() {
+        for css in [
+            "ul { list-style: hebrew inside }",
+            "ul { list-style-type: \"-\" }",
+            "ul { list-style-type: symbols(cyclic \"*\") }",
+            "@counter-style x { system: cyclic; symbols: '*' } ol { list-style-type: x }",
         ] {
-            assert_eq!(prince(kept), kept);
+            assert_eq!(translate_compat(css, CompatMode::Prince).rewritten, css);
         }
-        assert_eq!(
-            prince("ol { list-style-type: hebrew; margin: 0 }"),
-            "ol { margin: 0 }"
-        );
-        assert_eq!(prince("ul { list-style: hebrew inside }"), "ul { }");
-        assert_eq!(prince("ul { list-style-type: \"-\" }"), "ul { }");
-        assert_eq!(
-            prince("ul { list-style-type: symbols(cyclic \"*\") }"),
-            "ul { }"
-        );
-        assert_eq!(
-            prince("@counter-style x { system: cyclic; symbols: '*' } ol { margin: 0 }"),
-            " ol { margin: 0 }"
-        );
-        let css = "@counter-style x { system: cyclic } ol { list-style-type: hebrew }";
-        assert_eq!(translate_compat(css, CompatMode::None).rewritten, css);
-        assert_eq!(translate_compat(css, CompatMode::PdfReactor).rewritten, css);
     }
 
     #[test]
@@ -3455,12 +3488,16 @@ mod internal_stylesheet_root_tests {
 
     #[test]
     fn vendor_and_compatibility_projections_retain_typed_rule_grammars() {
-        assert_eq!(
-            compat_builtin_counter_stylesheet_root(CompatMode::Prince)
-                .expect("Prince compatibility must supply its counter styles")
-                .projection_serialization(),
+        let prince = compat_builtin_counter_stylesheet_root(CompatMode::Prince)
+            .expect("Prince compatibility must supply its counter styles");
+        let prince = prince.projection_serialization();
+        for rule in [
             "@counter-style asterisks { system: symbolic; symbols: \"*\"; suffix: \" \"; }",
-        );
+            "@counter-style check { system: cyclic; symbols: \"\\2713\"; suffix: \" \"; }",
+            "@counter-style hebrew { system: extends decimal; }",
+        ] {
+            assert!(prince.contains(rule), "{prince}");
+        }
         assert!(compat_builtin_counter_stylesheet_root(CompatMode::None).is_none());
         let counters = compat_builtin_counter_stylesheet_root(CompatMode::PdfReactor)
             .expect("PDFreactor compatibility must supply its counter styles");
@@ -4144,14 +4181,6 @@ fn walk_top_level<'i>(parser: &mut Parser<'i, '_>, state: &mut TranslateState, f
         let snapshot = parser.state();
         match parser.next_including_whitespace_and_comments() {
             Ok(token) => match token.clone() {
-                Token::AtKeyword(ref name) if engine_ignores_at_rule(state.compat, name) => {
-                    skip_at_rule(parser);
-                    state.value_replacements.push(ValueReplacement {
-                        start_byte: snapshot.position().byte_index(),
-                        end_byte: parser.position().byte_index(),
-                        replacement: String::new(),
-                    });
-                },
                 Token::AtKeyword(ref name)
                     if state.compat == CompatMode::Prince
                         && name.eq_ignore_ascii_case("prince-quirks") =>
@@ -4257,27 +4286,6 @@ fn is_single_length(value: &str) -> bool {
         Ok(Token::Dimension { .. }) | Ok(Token::Number { value: 0., .. })
     );
     length && parser.is_exhausted()
-}
-
-/// Prince 16.2 does not know `@counter-style` ("unknown '@counter-style' rule").
-fn engine_ignores_at_rule(compat: CompatMode, at_keyword: &str) -> bool {
-    compat == CompatMode::Prince && at_keyword.eq_ignore_ascii_case("counter-style")
-}
-
-fn skip_at_rule<'i>(parser: &mut Parser<'i, '_>) {
-    while let Ok(token) = parser.next_including_whitespace_and_comments() {
-        match token {
-            Token::Semicolon => return,
-            Token::CurlyBracketBlock => {
-                let _ = parser.parse_nested_block(|inner| -> Result<(), ParseError<'i, ()>> {
-                    while inner.next_including_whitespace_and_comments().is_ok() {}
-                    Ok(())
-                });
-                return;
-            },
-            _ => {},
-        }
-    }
 }
 
 /// Declarations rejected by the reference engine before the cascade.
@@ -4390,78 +4398,13 @@ fn engine_ignores_declaration(compat: CompatMode, name: &str, value: &str) -> bo
                             )
                         }))
                 || name.eq_ignore_ascii_case("-webkit-background-size")
-                || ((name.eq_ignore_ascii_case("list-style-type")
-                    || name.eq_ignore_ascii_case("list-style"))
-                    && names_list_style_type_unsupported_by_prince(value))
-                || prince_symbols_functions(value)
-                    .iter()
-                    .any(|(_, symbols)| symbols.is_none())
         },
     }
 }
 
-/// The list style types of Prince 16.2: it drops a declaration with another type or a string.
-const PRINCE_LIST_STYLE_TYPES: &[&str] = &[
-    "none",
-    "disc",
-    "circle",
-    "square",
-    "decimal",
-    "decimal-leading-zero",
-    "lower-roman",
-    "upper-roman",
-    "lower-greek",
-    "upper-greek",
-    "lower-alpha",
-    "lower-latin",
-    "upper-alpha",
-    "upper-latin",
-    "cjk-decimal",
-    "arabic-indic",
-    "persian",
-    "urdu",
-    "japanese-informal",
-    "japanese-formal",
-    "simp-chinese-informal",
-    "simp-chinese-formal",
-    "trad-chinese-informal",
-    "trad-chinese-formal",
-    "asterisks",
-];
-
-fn names_list_style_type_unsupported_by_prince(value: &str) -> bool {
-    let mut input = ParserInput::new(value);
-    let mut parser = Parser::new(&mut input);
-    let mut unsupported = false;
-    while let Ok(token) = parser.next() {
-        match token {
-            Token::Ident(ident) => {
-                let ident = ident.to_ascii_lowercase();
-                if matches!(
-                    ident.as_str(),
-                    "inherit" | "initial" | "unset" | "revert" | "revert-layer"
-                ) {
-                    return false;
-                }
-                unsupported |= !matches!(ident.as_str(), "inside" | "outside")
-                    && !PRINCE_LIST_STYLE_TYPES.contains(&ident.as_str());
-            },
-            Token::Function(name)
-                if name.eq_ignore_ascii_case("var") || name.eq_ignore_ascii_case("env") =>
-            {
-                return false;
-            },
-            Token::QuotedString(_) => unsupported = true,
-            _ => {},
-        }
-    }
-    unsupported
-}
-
-/// The `symbols()` functions of a value with their byte ranges: Prince 16.2 takes strings separated by commas as a
-/// fixed system from 1 (`symbols('*', '+')` is `symbols(fixed '*' '+')`); it drops a declaration with any other form,
-/// none here.
-fn prince_symbols_functions(value: &str) -> Vec<(std::ops::Range<usize>, Option<String>)> {
+/// The `symbols()` functions of a value that Prince 17 takes as a fixed system from 1, with their byte ranges: strings
+/// separated by commas (`symbols('*', '+')` is `symbols(fixed '*' '+')`).
+fn prince_symbols_functions(value: &str) -> Vec<(std::ops::Range<usize>, String)> {
     let mut input = ParserInput::new(value);
     let mut functions = Vec::new();
     collect_prince_symbols_functions(&mut Parser::new(&mut input), &mut functions);
@@ -4470,7 +4413,7 @@ fn prince_symbols_functions(value: &str) -> Vec<(std::ops::Range<usize>, Option<
 
 fn collect_prince_symbols_functions(
     parser: &mut Parser<'_, '_>,
-    functions: &mut Vec<(std::ops::Range<usize>, Option<String>)>,
+    functions: &mut Vec<(std::ops::Range<usize>, String)>,
 ) {
     loop {
         parser.skip_whitespace();
@@ -4497,18 +4440,19 @@ fn collect_prince_symbols_functions(
                     let symbol_start = inner.position();
                     inner.expect_string()?;
                     symbols.push(inner.slice_from(symbol_start).trim());
-                    if inner.is_exhausted() {
+                    if inner.is_exhausted() && symbols.len() > 1 {
                         return Ok(format!("symbols(fixed {})", symbols.join(" ")));
                     }
                     inner.expect_comma()?;
                 }
-            })
-            .ok();
-        functions.push((start..parser.position().byte_index(), fixed));
+            });
+        if let Ok(fixed) = fixed {
+            functions.push((start..parser.position().byte_index(), fixed));
+        }
     }
 }
 
-/// Prince 16.2 `symbols()` in the standard form, see [`prince_symbols_functions`].
+/// The `symbols()` with commas in the standard form, see [`prince_symbols_functions`].
 fn rewrite_prince_symbols(value: &str) -> Option<String> {
     let functions = prince_symbols_functions(value);
     if functions.is_empty() {
@@ -4518,7 +4462,7 @@ fn rewrite_prince_symbols(value: &str) -> Option<String> {
     let mut cursor = 0;
     for (range, fixed) in functions {
         rewritten.push_str(&value[cursor..range.start]);
-        rewritten.push_str(fixed.as_deref()?);
+        rewritten.push_str(&fixed);
         cursor = range.end;
     }
     rewritten.push_str(&value[cursor..]);
